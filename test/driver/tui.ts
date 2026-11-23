@@ -167,7 +167,8 @@ export default Plugin.define({
             node.streaming = true
             node.content += "\n\nINLINE_STREAM **STREAM_BOLD"
             timer = setInterval(() => {
-              node.content += "** *STREAM_ITALIC* `STREAM_CODE` [STREAM_LINK](https://example.com).\n"
+              node.content += "** *STREAM_ITALIC* `STREAM_CODE` [STREAM_LINK](https://example.com).\n\n"
+                + "> INLINE_STREAM_QUOTE **STREAM_QUOTE_BOLD** *STREAM_QUOTE_ITALIC* `STREAM_QUOTE_CODE`.\n"
               node.streaming = false
               clearInterval(timer)
             }, 30)
@@ -283,8 +284,8 @@ export default Plugin.define({
             painted: painted.slice(Math.max(0, node.y), Math.max(0, node.y + node.height)),
           })
         }
-        if (node instanceof CodeRenderable && node.filetype === "markdown" && node.content.includes("INLINE_")) {
-          inline.push({ content: node.content, plainText: node.plainText, x: node.x, y: node.y,
+        if ((node instanceof CodeRenderable && node.filetype === "markdown" || node instanceof TextRenderable) && node.plainText.includes("INLINE_")) {
+          inline.push({ content: node instanceof CodeRenderable ? node.content : node.plainText, plainText: node.plainText, x: node.x, y: node.y,
             chunks: painted.slice(Math.max(0, node.y), Math.max(0, node.y + node.height)).flat() })
         }
         if (node instanceof TextRenderable && node.id.endsWith("-marker")) {
@@ -293,8 +294,8 @@ export default Plugin.define({
           if (content instanceof BoxRenderable) {
             const body: { content: string; x: number; y: number; height: number }[] = []
             function texts(child) {
-              if (child instanceof CodeRenderable)
-                body.push({ content: child.content, x: child.x, y: child.y, height: child.height })
+              if (child instanceof CodeRenderable || child instanceof TextRenderable && !child.id.endsWith("-marker"))
+                body.push({ content: child.plainText, x: child.x, y: child.y, height: child.height })
               for (const nested of child.getChildren()) texts(nested)
             }
             texts(content)
@@ -332,8 +333,8 @@ export default Plugin.define({
         }
         if (node instanceof CodeRenderable && node.filetype === "json")
           codes.push({ content: node.content, height: node.height, filetype: node.filetype, destroyed: node.isDestroyed })
-        if (node instanceof CodeRenderable && (node.content.includes("QUOTED_TEXT") || node.content.includes("STREAM_QUOTE")))
-          quotes.push({ content: node.content, x: node.x, y: node.y, width: node.width, height: node.height })
+        if ((node instanceof CodeRenderable || node instanceof TextRenderable) && /QUOTED_TEXT|STREAM_QUOTE/.test(node.plainText))
+          quotes.push({ content: node.plainText, x: node.x, y: node.y, width: node.width, height: node.height })
         for (const child of node.getChildren()) visit(child)
       }
       visit(context.renderer.root)
@@ -355,6 +356,8 @@ export default Plugin.define({
       }))
       snapshot(context.options.ready + ".inline.json", JSON.stringify({
         palette: { text: rgbToHex(context.theme.markdown.text), codeBackground: rgbToHex(context.theme.background.raised.high),
+          quoteBackground: rgbToHex(context.theme.background.raised.base),
+          background: rgbToHex(context.theme.background.base),
           link: rgbToHex(context.theme.markdown.link) },
         nodes: inline,
       }))

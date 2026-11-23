@@ -274,6 +274,7 @@ try:
     items = listing()
     def item(prefix):
         return next(item for item in items if item["body"] and item["body"][0]["content"].startswith(prefix))
+    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
     assert item("BULLET_FIRST")["marker"].strip() == "•", items
     assert item("NESTED_BULLET")["marker"].strip() == "◦", items
     assert item("NUMBER_NINE")["marker"].strip() == "9.", items
@@ -282,10 +283,9 @@ try:
     assert item("TASK_OPEN")["marker"].strip() == "• ☐", items
     assert item("TASK_DONE")["marker"].strip() == "• ☑", items
     assert item("NUMBER_NINE")["textX"] == item("NUMBER_TEN")["textX"] == item("NUMBER_ELEVEN")["textX"], items
-    assert item("BULLET_FIRST")["x"] == item("BULLET_FIRST")["listX"] + 2, items
     assert item("WRAPPED_BULLET")["body"][0]["height"] > 1, items
     assert item("NUMBER_TEN")["body"][0]["height"] > 1, items
-    assert all(item["textX"] == item["x"] + item["width"] + 1 for item in items), items
+    assert all(item["textX"] == item["x"] + item["width"] for item in items), items
     assert [(gap.get("before"), gap.get("after")) for gap in list_spacing()] == [(1, 1), (1, 1)], list_spacing()
     wrapped = item("WRAPPED_BULLET")["body"][0]
     assert wrapped["x"] == item("WRAPPED_BULLET")["textX"], wrapped
@@ -311,7 +311,8 @@ try:
     settle()
     items = listing()
     assert item("NUMBER_NINE")["textX"] == item("NUMBER_TEN")["textX"] == item("NUMBER_ELEVEN")["textX"], items
-    assert all(entry["textX"] == entry["x"] + entry["width"] + 1 for entry in items), items
+    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
+    assert all(entry["textX"] == entry["x"] + entry["width"] for entry in items), items
     decoration = diag()["lists"].copy()
     rasters = diag()["raster"]["renders"]
     for i in range(10):
@@ -329,18 +330,21 @@ try:
     assert item("TASK_OPEN")["marker"].strip() == "• ☐" and item("TASK_DONE")["marker"].strip() == "• ☑", items
     assert item("STREAMED_NINE")["marker"].strip() == "9." and item("STREAMED_TEN")["marker"].strip() == "10.", items
     assert item("STREAMED_NINE")["textX"] == item("STREAMED_TEN")["textX"], items
-    assert all(entry["textX"] == entry["x"] + entry["width"] + 1 for entry in items), items
+    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
+    assert all(entry["textX"] == entry["x"] + entry["width"] for entry in items), items
     assert [(gap.get("before"), gap.get("after")) for gap in list_spacing()] == [(1, 1), (1, 1), (1, 1), (1, None)], list_spacing()
     os.write(master, b"/md-test task-toggle\r")
     wait(lambda: any(entry["marker"].strip() == "• ☑" and entry["body"]
                      and entry["body"][0]["content"].startswith("TASK_OPEN") for entry in listing()), "Checkbox state update")
     os.write(master, b"/md-test source\r")
     wait(lambda: any(entry["marker"].strip() == "-" for entry in listing()), "Source mode restores native markers")
+    assert all(entry["x"] == entry["listX"] for entry in listing()), listing()
     assert all(gap.get("before", 1) >= 1 for gap in list_spacing()), list_spacing()
     os.write(master, b"/md-test conceal\r")
     wait(lambda: bool(listing()) and all("-" not in entry["marker"] for entry in listing()), "Concealed list styling returns")
     items = listing()
     assert item("BULLET_FIRST")["marker"].strip() == "•" and item("NESTED_BULLET")["marker"].strip() == "◦", items
+    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
     assert item("TASK_OPEN")["marker"].strip() == "• ☑", items
     assert [(gap.get("before"), gap.get("after")) for gap in list_spacing()] == [(1, 1), (1, 1), (1, 1), (1, None)], list_spacing()
     os.write(master, b"/md off\r")
@@ -348,14 +352,14 @@ try:
          "Disable md restores native list markers")
     settle()
     items = listing()
-    assert item("BULLET_FIRST")["x"] == item("BULLET_FIRST")["listX"], items
+    assert all(entry["x"] == entry["listX"] for entry in items), items
     assert diag()["attached"] == 0, diag()
     os.write(master, b"/md on\r")
     wait(lambda: diag()["enabled"] and bool(listing()) and all("-" not in entry["marker"] for entry in listing()),
          "Enable md restores decorated lists")
     settle()
     items = listing()
-    assert item("BULLET_FIRST")["x"] == item("BULLET_FIRST")["listX"] + 2, items
+    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
     assert diag()["raster"]["renders"] == rasters, "List updates caused image rasterization"
     os.write(master, b"/md-test inline\r")
     def inline():
@@ -380,11 +384,23 @@ try:
         return node
     styled = check_inline("INLINE_STYLE_SENTINEL", "BOLD_WORD", "ITALIC_WORD", "CODE_WORD", "LINK_WORD")
     check_inline("INLINE_LIST", "LIST_BOLD", "LIST_ITALIC", "LIST_CODE")
-    check_inline("INLINE_QUOTE", "QUOTE_BOLD", "QUOTE_ITALIC", "QUOTE_CODE")
+    def check_quote(prefix, bold, italic, code):
+        quoted = check_inline(prefix, bold, italic, code)
+        assert all(span["bg"] == inline()["palette"]["quoteBackground"]
+                   for span in quoted["chunks"] if any(word in span["text"] for word in [prefix, bold, italic])), quoted
+        return quoted
+    quoted = check_quote("INLINE_QUOTE", "QUOTE_BOLD", "QUOTE_ITALIC", "QUOTE_CODE")
+    check_quote("INLINE_QUOTE_LIST", "QUOTE_LIST_BOLD", "QUOTE_LIST_ITALIC", "QUOTE_LIST_CODE")
+    check_quote("INLINE_NESTED_QUOTE", "NESTED_QUOTE_BOLD", "NESTED_QUOTE_ITALIC", "NESTED_QUOTE_CODE")
     start = styled["plainText"].index("BOLD_WORD")
     selected = drag((int(styled["x"]) + start + 1, int(styled["y"]) + 1),
                     (int(styled["x"]) + start + len("BOLD_WORD"), int(styled["y"]) + 1))
     assert selected == "BOLD_WORD", selected
+    os.write(master, b"\x1b")
+    settle()
+    selected = drag((int(quoted["x"]) + 1, int(quoted["y"]) + 1),
+                    (int(quoted["x"]) + len("INLINE_QUOTE"), int(quoted["y"]) + 1))
+    assert selected == "INLINE_QUOTE", selected
     os.write(master, b"\x1b")
     settle()
     typography = diag()["typography"].copy()
@@ -392,8 +408,19 @@ try:
     wait(lambda: inline_ready("STREAM_CODE"), "Streamed inline styling")
     settle()
     check_inline("INLINE_STREAM", "STREAM_BOLD", "STREAM_ITALIC", "STREAM_CODE", "STREAM_LINK")
+    check_quote("INLINE_STREAM_QUOTE", "STREAM_QUOTE_BOLD", "STREAM_QUOTE_ITALIC", "STREAM_QUOTE_CODE")
     assert diag()["typography"] == typography, "Streaming rebuilt native typography styles"
     assert diag()["raster"]["renders"] == rasters, "Inline styling rasterized images"
+    for command, styled in [("/md-test source", False), ("/md-test conceal", True), ("/md off", False), ("/md on", True)]:
+        os.write(master, (command + "\r").encode())
+        settle()
+        data = inline()
+        surface = data["palette"]["quoteBackground" if styled else "background"]
+        for prefix in ["INLINE_QUOTE", "INLINE_QUOTE_LIST", "INLINE_NESTED_QUOTE", "INLINE_STREAM_QUOTE"]:
+            node = next(node for node in data["nodes"] if node["plainText"].startswith(prefix))
+            assert all(span["bg"] == surface for span in node["chunks"] if prefix in span["text"]), (command, node)
+        if styled:
+            check_quote("INLINE_QUOTE", "QUOTE_BOLD", "QUOTE_ITALIC", "QUOTE_CODE")
     lines = 70
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, columns * 16, lines * 32))
     os.kill(child.pid, signal.SIGWINCH)

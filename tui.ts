@@ -9,6 +9,7 @@ import { createTypography } from "./typography"
 import { appearanceFor } from "./appearance"
 import { createTables } from "./tables"
 import { attachFenceReuse } from "./fence-reuse.mjs"
+import { attachBlockBackgrounds } from "./block-backgrounds.mjs"
 
 // Experimental adapter: the plugin API exposes code-block overrides but no
 // heading/quote/list hook yet. Wrap the MarkdownRenderable block hook on
@@ -17,7 +18,7 @@ export default Plugin.define({
   id: "md",
   async setup(context) {
     const raster = createRaster()
-    const attached = new Map<MarkdownRenderable, { key: string; original: unknown; wrapper: unknown; mode?: string; restoreLists?: () => void; restoreTables: () => void; restoreFences: () => void }>()
+    const attached = new Map<MarkdownRenderable, { key: string; original: unknown; wrapper: unknown; mode?: string; restoreLists?: () => void; restoreTables: () => void; restoreFences: () => void; restoreBackgrounds: () => void }>()
     const headings = new Set<Heading>()
     const quotes = new Set<BoxRenderable>()
     const styledLists = new WeakSet<Renderable>()
@@ -227,7 +228,8 @@ export default Plugin.define({
       for (const row of rows) {
         const [marker, content] = row.getChildren() as [TextRenderable, BoxRenderable]
         if (row instanceof BoxRenderable && !styledRows.has(row)) {
-          row.columnGap = 1
+          // Native markers already include one trailing space.
+          row.columnGap = 0
           styledRows.add(row)
         }
         const chunks = marker.chunks
@@ -255,10 +257,42 @@ export default Plugin.define({
       }
     }
 
-    // 0.8 reuses lists during streaming without calling renderNode again.
-    // Decorate at its native list create/update boundaries, not on scroll frames.
-    // Only the outer call walks the list, after nested native updates complete.
+    // Decorate at native list update boundaries, after rows and markers exist.
+    // OpenTUI 0.9 builds these after renderBlock returns.
     function attachLists(node: MarkdownRenderable) {
+      const update = Reflect.get(node, "updateList")
+      if (typeof update === "function" && Array.isArray(Reflect.get(node, "_shown"))) {
+        const descriptor = Object.getOwnPropertyDescriptor(node, "updateList")
+        const wrapper = (...args: unknown[]) => {
+          // Streaming descendant rebuilds can reach a list before its new item
+          // records exist. The outer native refresh will update it again.
+          const childrenOf = Reflect.get(node, "childrenOf")
+          const shown = Reflect.get(node, "_shown")
+          if (typeof childrenOf === "function"
+            && Reflect.apply(childrenOf, node, [args[0]]).some((index: number) => !shown[index])) return
+          const result = Reflect.apply(update, node, args)
+          const list = Reflect.get(node, "_shown")?.[args[0] as number]?.default
+          if (!(list instanceof BoxRenderable) || list.isDestroyed) return result
+          if (!enabled || !node.conceal) {
+            if (styledLists.delete(list)) list.paddingLeft = 0
+            return result
+          }
+          let depth = 0
+          for (let parent = list.parent; parent && parent !== node; parent = parent.parent) {
+            if (styledLists.has(parent)) depth++
+          }
+          styleLists(list, depth)
+          return result
+        }
+        Reflect.set(node, "updateList", wrapper)
+        return () => {
+          if (Reflect.get(node, "updateList") !== wrapper) return
+          if (descriptor) Object.defineProperty(node, "updateList", descriptor)
+          else Reflect.deleteProperty(node, "updateList")
+        }
+      }
+      // 0.8 reuses lists without calling renderNode again. Only the outer call
+      // walks the list, after nested native updates complete.
       const keys = ["createListRenderable", "applyListRenderable"] as const
       if (!keys.every(key => typeof Reflect.get(node, key) === "function")) return
       let nesting = 0
@@ -298,6 +332,7 @@ export default Plugin.define({
 
     function restore() {
       for (const [node, saved] of attached) {
+        saved.restoreBackgrounds()
         typography.detach(node)
         if (node.isDestroyed) continue
         saved.restoreLists?.()
@@ -322,6 +357,7 @@ export default Plugin.define({
           const original = Reflect.get(node, key)
           const restoreLists = attachLists(node)
           const restoreTables = tables.attach(node)
+          const restoreBackgrounds = attachBlockBackgrounds(node, quotes, codePanels)
           const restoreFences = attachFenceReuse(node, panels, (code, token, apply) => {
             // Format before assigning the native buffer, avoiding two text
             // replacements/highlight invalidations for each JSON update.
@@ -373,7 +409,7 @@ export default Plugin.define({
             return new Heading(block.tokens ? plain(block.tokens) : block.text, block.level ?? block.depth ?? 1, render.defaultRender)
           }
           const mode = "internalBlockMode" in node ? Reflect.get(node, "internalBlockMode") : undefined
-          attached.set(node, { key, original, wrapper, mode, restoreLists, restoreTables, restoreFences })
+          attached.set(node, { key, original, wrapper, mode, restoreLists, restoreTables, restoreFences, restoreBackgrounds })
           if (mode !== undefined) Reflect.set(node, "internalBlockMode", "top-level")
           Reflect.set(node, key, wrapper)
         }

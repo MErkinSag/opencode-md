@@ -133,7 +133,7 @@ Ordinary quotation marks in prose do not create a blockquote.
 ### Bullet and numbered lists
 
 Lists use native, selectable text with two cells of extra indentation and a
-little more space after the marker. Bullets use `•`, alternating with `◦` for
+single space after the marker. Bullets use `•`, alternating with `◦` for
 nested lists. Numbered lists retain their starting number and right-aligned
 number column, including transitions from one to two digits. Wrapped lines
 stay aligned beneath the item text.
@@ -154,10 +154,12 @@ The public OpenCode plugin API currently exposes code-block overrides, not a
 transcript heading hook. The adapter discovers `MarkdownRenderable`
 instances through the renderer and wraps their public `renderNode` (OpenTUI 0.8)
 or `renderBlock` hook. The adapter styles quotes/lists and replaces
-headings; other callbacks are preserved. On OpenTUI 0.8 it also wraps native list
-creation/update methods because streaming can bypass the block hook. Original
-hooks and methods are restored on plugin
-cleanup. This is version-sensitive integration, verified on **OpenCode
+headings; other callbacks are preserved. On OpenTUI 0.8/0.9 it also wraps native
+list update methods because streaming and deferred row creation can bypass the
+block hook. Quote text and code buffers inherit their panel backgrounds at native
+style-update boundaries on OpenTUI 0.9, including stream completion.
+Original hooks and methods are restored on plugin cleanup.
+This is version-sensitive integration, verified on **OpenCode
 2.3.0**, not a stable upstream heading-extension API.
 
 Raster keys include text, font family, level, available width, cell density, foreground and
@@ -227,7 +229,8 @@ streaming against the mounted Markdown widget without a model call. It verifies:
 - Streamed fence chunks preserve panel/code-buffer identity and padded geometry;
   unchanged panels are reused. Third-party callbacks still run once per changed
   token and can switch between native code and their own widgets.
-- Quotes retain native drag selection and accept streamed content.
+- Quotes retain native drag selection and accept streamed content. Plain, nested,
+  and list text retain the panel background; inline code keeps its own surface.
 - Bullet/numbered lists retain nesting, starting numbers, hanging alignment,
   native selection, and wrapping after resize.
 - Streamed lists retain circle markers, aligned number columns, and checkbox
