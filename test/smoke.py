@@ -48,6 +48,10 @@ try:
     text += '```json\n{"name":"JSON fixture","big":9007199254740993,"nested":{"ready":true,"items":[1,2]}}\n```\n\n```json\n{"unfinished":\n```\n\n'
     text += "\n\n".join(f"## Section {i}\n\n" + f"Native paragraph {i}. " * 16 for i in range(24))
     text += "\n\n> QUOTED_TEXT stays selectable.\n>\n> **Bold** and `inline code`.\n>\n> - Native list item\n>\n> > Nested quoted text.\n"
+    if os.environ.get("MD_TEST_CASE") == "headings":
+        text = "NATIVE_BODY_SENTINEL\n\n"
+        text += "\n\n".join(f"Earlier paragraph {i} stays in the transcript." for i in range(18))
+        text += "\n\n# STABLE_HEADING\n\n## Stable subtitle\n\nSTREAM_BODY"
     session = api("post", "/api/experimental/session/import", {
         "info": info, "location": {"directory": str(ROOT)},
         "messages": [
@@ -119,6 +123,9 @@ try:
             pump()
             if predicate():
                 return
+            error = Path(str(READY) + ".error.json")
+            if error.exists():
+                raise AssertionError(f"{label}: {error.read_text()}")
             if child.poll() is not None:
                 break
         raise AssertionError(f"{label}: {diag()}")
@@ -129,6 +136,25 @@ try:
     wait(lambda: DIAG.exists(), "plugin load")
     wait(lambda: READY.exists(), "streaming fixture plugin registration")
     settle(2)
+    from heading_stream import verify as verify_heading_stream
+    if os.environ.get("MD_TEST_CASE") == "headings":
+        result = verify_heading_stream(master, READY, wait, settle, diag, output)
+        old_width = diag()["nodes"][-1]["width"]
+        for columns in [72, 120]:
+            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, columns * 16, lines * 32))
+            os.kill(child.pid, signal.SIGWINCH)
+            wait(lambda: diag()["resolution"]["width"] == columns * 16, "Resize streamed headings")
+            settle()
+            width = diag()["nodes"][-1]["width"]
+            assert width < old_width if columns == 72 else width == old_width, diag()
+            assert all(node.get("image") and node["height"] >= node["image"]["height"] for node in diag()["nodes"])
+            assert not diag()["failure"], diag()
+        frames, size = diag()["scans"], len(output)
+        settle(.75)
+        assert diag()["scans"] == frames and len(output) == size, "Resized headings did not settle"
+        (ART / "result.json").write_text(json.dumps(result, indent=2))
+        print("PASS: stable streamed headings, wrapping, groups, scroll anchoring, selection, toggling, resize, and zero idle output")
+        raise SystemExit(0)
     assert diag()["plugin"] == "md" and diag()["enabled"], diag()
     assert diag()["headings"] > 0 and diag()["quotes"], "md should enable every style together"
     assert all(quote["border"] == ["left"] and quote["height"] >= 3 for quote in diag()["quotes"])
@@ -254,6 +280,7 @@ try:
     assert any(code["content"] == '{\n  "streamed": true,\n  "number": 9007199254740993\n}' for code in codes), codes
     quoted = json.loads(Path(str(READY) + ".quotes.json").read_text())
     assert any("STREAM_QUOTE stays native." in quote["content"] for quote in quoted), quoted
+    heading_stream = verify_heading_stream(master, READY, wait, settle, diag, output)
     # The body must still be terminal characters after streaming updates.
     os.write(master, b"\x1b[1;5F")
     settle()
@@ -707,6 +734,7 @@ try:
               "idle": {"before": idle_before, "after": idle_after, "terminalBytes": idle_output},
               "initial": initial, "afterScroll": after, "initialImageTransmissions": transmissions,
               "selection": selection,
+               "headingStream": heading_stream,
                "lists": diag()["lists"], "listScrollDecoration": decoration,
                  "typography": diag()["typography"],
                   "tables": diag()["tables"],

@@ -169,7 +169,10 @@ pixels, capped at 8 MiB. Mounted native image widgets also retain their own
 resources, released with their Markdown widget or when toggled off.
 
 Cached headings update layout only when spacing or size changes, allowing an
-idle transcript to settle without scheduling another frame. On the detected
+idle transcript to settle without scheduling another frame. New headings reserve
+their measured height before painting; OpenTUI 0.9 streams reuse the mounted
+heading and image through token updates and completion, keeping scroll anchors
+stable. On the detected
 `renderNode` engine, streamed fences retain their panel and native code buffer.
 A small factory adapter still calls registered renderers for each changed token.
 Third-party callbacks receive fresh defaults, preserving conditional widget
@@ -200,6 +203,7 @@ reporting Kitty graphics support; verified visually in cmux's Ghostty-backed ter
 npm test
 python3 test/smoke.py
 MD_TEST_THEME_MODE=dark python3 test/smoke.py
+MD_TEST_CASE=headings python3 test/smoke.py
 ```
 
 The smoke test uses the installed OpenCode binary with private PTY capability
@@ -220,7 +224,8 @@ streaming against the mounted Markdown widget without a model call. It verifies:
 - `/md off` restores native Markdown, including indentation, JSON, quotes, tables, and
   headings; `/md on` restores all styling together.
 - Terminals without image support retain styled native headings and body text.
-- New/changing streamed headings render without errors.
+- Painted streaming frames preserve heading/image identity and height, including
+  wrapped H1s, grouped H2/H3s, stream completion, and user-scrolled positions.
 - Valid JSON is formatted in live native code widgets; incomplete JSON remains
   literal, including across streaming updates. Large integer tokens survive.
 - Text, unlabelled, programming-language, JSONC, and unknown-language fences get

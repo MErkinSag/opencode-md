@@ -127,19 +127,31 @@ export default Plugin.define({
       private fallback: Renderable | null = null
       private inset = -1
       private bottom = 0
-      constructor(private text: string, private level: number, private original: () => Renderable | null) {
+      constructor(private markdown: MarkdownRenderable, private text: string, private level: number, private original: () => Renderable | null, stacked = false) {
         super(renderer, { width: "100%", height: 1, flexShrink: 0 })
         headings.add(this)
+        // A new block has no computed width yet. Measure against its mounted
+        // Markdown owner before the first layout, rather than painting a
+        // one-row placeholder and moving the scroll anchor on the next frame.
+        this.update(markdown.width, stacked)
       }
-      update() {
-        if (this.isDestroyed || this.width < 2) return
+      replace(text: string, level: number, original: () => Renderable | null) {
+        if (this.fallback) return false
+        this.text = text
+        this.level = level
+        this.original = original
+        this.update()
+        return true
+      }
+      update(columns = this.width || this.markdown.width, grouped?: boolean) {
+        if (this.isDestroyed || columns < 2) return
         // OpenTUI inserts a full Markdown row before the following block.
         // The heading already supplies its own bottom gap: cancel that extra
         // row on our node, leaving the native block and its styles untouched.
         // Recheck each frame because streaming can replace the next sibling.
         const siblings = this.parent?.getChildren() ?? []
         const index = siblings.indexOf(this)
-        const stacked = siblings[index - 1] instanceof Heading
+        const stacked = grouped ?? siblings[index - 1] instanceof Heading
         const next = siblings[index + 1]
         // A title/subtitle group shares the preceding heading's bottom gap.
         // Don't add another full heading lead-in. Apply this even on cache
@@ -152,7 +164,9 @@ export default Plugin.define({
           this.size(this.layout.rows, padding)
         }
         const gap = next instanceof Heading ? 0 : next?.marginTop
-        const bottom = typeof gap === "number" ? -Math.max(0, gap) : 0
+        // 0.9 moved inter-block spacing from child margins to a parent row gap.
+        const rowGap = this.parent?.getGap?.(Yoga.Gutter.Row).value || 0
+        const bottom = next ? -Math.max(0, rowGap + (typeof gap === "number" && Number.isFinite(gap) ? gap : 0)) : 0
         // marginBottom/paddingTop have no property getter on older OpenTUI.
         // Read native margin state when available; remember our own inset.
         const currentBottom = typeof this.getMargin === "function" ? this.getMargin(Yoga.Edge.Bottom).value : this.bottom
@@ -160,7 +174,7 @@ export default Plugin.define({
         this.bottom = bottom
         const cellWidth = renderer.resolution ? renderer.resolution.width / renderer.terminalWidth : 16
         const cellHeight = renderer.resolution ? renderer.resolution.height / renderer.terminalHeight : 32
-        const input = { text: this.text, level: this.level, columns: this.width,
+        const input = { text: this.text, level: this.level, columns,
           cellWidth: Math.max(4, Math.min(64, cellWidth)), cellHeight: Math.max(8, Math.min(128, cellHeight)),
           color: color(), background: rgbToHex(context.theme.background.base), fontFamilies }
         const signature = JSON.stringify(input)
@@ -364,7 +378,7 @@ export default Plugin.define({
             apply(code.filetype === "json" ? { ...token, text: prettyJSON(token.text) } : token)
             fences.reused++
           }, () => reusableDefault)
-          const wrapper = (block: { kind?: string; type?: string; level?: number; depth?: number; text: string; lang?: string; tokens?: { text?: string; tokens?: unknown[] }[] },
+          const wrapper = (block: { index?: number; kind?: string; type?: string; level?: number; depth?: number; text: string; lang?: string; tokens?: { text?: string; tokens?: unknown[] }[] },
             render: { defaultRender: () => Renderable | null; conceal: boolean }) => {
             if (!enabled || !render.conceal) return original?.(block, render)
             const kind = block.kind ?? block.type
@@ -406,7 +420,18 @@ export default Plugin.define({
             // block.text is already display text. Use nested token text on 0.8.
             const plain = (tokens: { text?: string; tokens?: unknown[] }[]): string =>
               tokens.map(token => token.tokens ? plain(token.tokens as typeof tokens) : token.text ?? "").join("")
-            return new Heading(block.tokens ? plain(block.tokens) : block.text, block.level ?? block.depth ?? 1, render.defaultRender)
+            const text = block.tokens ? plain(block.tokens) : block.text
+            const level = block.level ?? block.depth ?? 1
+            // OpenTUI 0.9 calls the block hook for each streamed token and when
+            // streaming starts/ends. Keep our mounted heading and image alive.
+            const index = block.index ?? -1
+            const blocks = index >= 0 ? node.blocks : undefined
+            const previous = blocks?.[index]?.renderable
+            if (previous instanceof Heading && !previous.isDestroyed && previous.replace(text, level, render.defaultRender)) {
+              return previous
+            }
+            return new Heading(node, text, level, render.defaultRender,
+              blocks?.[index - 1]?.renderable instanceof Heading)
           }
           const mode = "internalBlockMode" in node ? Reflect.get(node, "internalBlockMode") : undefined
           attached.set(node, { key, original, wrapper, mode, restoreLists, restoreTables, restoreFences, restoreBackgrounds })
