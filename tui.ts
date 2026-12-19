@@ -33,7 +33,7 @@ export default Plugin.define({
     let fontRequest = 0
     const renderer = context.renderer
     const typography = createTypography(renderer)
-    const tables = createTables()
+    const tables = createTables(context.options.tableGrowth)
     const panels = new WeakMap<Renderable, CodeRenderable>()
     const codePanels = new WeakMap<CodeRenderable, BoxRenderable>()
     const fences = { created: 0, reused: 0 }
@@ -446,7 +446,7 @@ export default Plugin.define({
       if (stopped || !enabled) return
       scans++
       const appearance = appearanceFor(context.themeMode)
-      tables.palette(appearance)
+      tables.palette(appearance, context.theme.background.base)
       typography.palette({ text: context.theme.markdown.text, code: appearance.code, heading: appearance.heading,
         codeBackground: context.theme.background.raised.high, link: context.theme.markdown.link })
       for (const node of attached.keys()) if (node.isDestroyed) {

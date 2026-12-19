@@ -84,9 +84,17 @@ border and inner grid keep their own neutral color. Inline code retains its
 pink-red text and a soft light-gray background.
 The header has one filled padding row above and below its column labels. Body
 rows use compact native vertical spacing; terminal text cannot use fractional-row
-padding. Tables expand to the available width and keep native wrapping, links,
-and mouse selection.
-Dark mode uses the equivalent dark-gray surfaces with light text.
+padding. Each column grows normally through 32 characters of content, then
+adds one space for every two extra characters. Long cells wrap sooner.
+Set `options.tableGrowth` on the plugin entry in `cli.json` to adjust the
+growth rate: `0.5` is the default, `0` caps content at 32 characters, and
+`1` restores natural sizing. The available pane width still limits the table.
+Links and mouse selection stay native.
+Headers and body cells center each line horizontally, overriding Markdown
+column alignment. Shorter cells are vertically centered within each row,
+with any extra blank line below the text.
+In dark mode, body rows match the conversation background. Heavy grid lines
+separate cells, and the header keeps its gray fill and light text.
 
 These are native terminal tables, not images. Changed cells are styled once;
 scrolling and resize reuse the styled content. A native cell-fill pass supplies

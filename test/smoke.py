@@ -17,7 +17,6 @@ MODE = os.environ.get("MD_TEST_THEME_MODE", "light")
 HEADING = "#fafafa" if MODE == "dark" else "#000000"
 INLINE_CODE = "#fb7185" if MODE == "dark" else "#d6336c"
 TABLE_HEADER = "#3f3f46" if MODE == "dark" else "#e5e7eb"
-TABLE_WHITE = "#18181b" if MODE == "dark" else "#ffffff"
 TABLE_CODE_BG = "#27272a" if MODE == "dark" else "#f5f5f5"
 ART = Path(os.environ.get("MD_TEST_ARTIFACTS", ROOT / "artifacts"))
 ART.mkdir(exist_ok=True, parents=True)
@@ -481,7 +480,7 @@ try:
         heading = next(span for line in data["nativeHeadings"] for span in line if "TABLE_HEADING" in span["text"])
         assert heading["fg"] == HEADING and heading["attributes"] & 1, heading
         for index in range(row_count):
-            color = TABLE_HEADER if index == 0 else TABLE_WHITE
+            color = TABLE_HEADER if index == 0 else (data["background"] if MODE == "dark" else "#ffffff")
             top = table["rowOffsets"][index] + 1
             for line in table["painted"][top:top + table["rowHeights"][index]]:
                 cells = painted_cells(line)
@@ -494,7 +493,7 @@ try:
                         assert cell["bg"] == color or (cell["fg"] == INLINE_CODE and cell["bg"] == TABLE_CODE_BG), (index, column, cell)
                 for offset in table["columnOffsets"]:
                     border = cells[table["x"] + offset]
-                    assert border["char"] == "│" and border["bg"] == data["background"], border
+                    assert border["char"] == ("┃" if MODE == "dark" else "│") and border["bg"] == data["background"], border
                     assert border["fg"] == table["borderColor"], border
             if index == 0:
                 for offset in [top, top + table["rowHeights"][0] - 1]:
@@ -510,28 +509,33 @@ try:
                         left = table["x"] + table["columnOffsets"][column] + 1
                         assert all(cell["fg"] == HEADING and cell["attributes"] & 1
                                    for cell in cells[left:left + width] if cell["char"] != " "), line
+        grid = "━┏┳┓┣╋┫┗┻┛" if MODE == "dark" else "─┌┬┐├┼┤└┴┘"
         for offset in table["rowOffsets"]:
             cells = painted_cells(table["painted"][offset])[table["x"]:table["x"] + table["width"]]
-            assert all(cell["char"] in "─┌┬┐├┼┤└┴┘" and cell["bg"] == data["background"] for cell in cells), cells
+            assert all(cell["char"] in grid and cell["bg"] == data["background"] for cell in cells), cells
         for word in ["WHITE_CODE", "TABLE_CODE"]:
             code = next(span for line in table["painted"] for span in line if word in span["text"])
             assert code["fg"] == INLINE_CODE and code["bg"] == TABLE_CODE_BG, code
-        left = table["x"] + table["columnOffsets"][0] + 1
-        header = painted_cells(table["painted"][table["rowOffsets"][0] + 2])
-        body = painted_cells(table["painted"][table["rowOffsets"][1] + 1])
-        assert header[left + 3]["char"] == "N" and body[left + 2]["char"] == "R", (header, body)
+        for index, label in [(0, "Name"), (1, "ROW_ONE"), (3, "ROW_THREE")]:
+            x, y = centered(table, index, label)
+            cells = painted_cells(table["painted"][y])
+            assert "".join(cell["char"] for cell in cells[x:x + len(label)]) == label, (index, cells)
         return table
+    def centered(table, index, label):
+        x = table["x"] + table["columnOffsets"][0] + 1 + (table["columnWidths"][0] - len(label)) // 2
+        y = table["rowOffsets"][index] + 1 + (table["rowHeights"][index] - 1) // 2
+        return x, y
     table = check_table(5)
     assert table["rowHeights"][3] > 1, table
     assert any("TABLE_CODE" in span["text"] and span["fg"] == INLINE_CODE for line in table["painted"] for span in line), table
-    tx = table["x"] + table["columnOffsets"][0] + 1 + table["padding"] + 1
-    hx = tx + 1
-    hy = table["y"] + table["rowOffsets"][0] + 3
+    hx, hy = centered(table, 0, "Name")
+    hx, hy = hx + 1, table["y"] + hy + 1
     selected = drag((hx, hy), (hx + len("Name"), hy))
     assert selected == "Name", selected
     os.write(master, b"\x1b")
     settle()
-    ty = table["y"] + table["rowOffsets"][1] + table["paddingY"] + 2
+    tx, ty = centered(table, 1, "ROW_ONE")
+    tx, ty = tx + 1, table["y"] + ty + 1
     selected = drag((tx, ty), (tx + len("ROW_ONE"), ty))
     assert selected.strip() == "ROW_ONE", selected
     os.write(master, b"\x1b")
@@ -542,6 +546,12 @@ try:
     settle()
     selected = drag((hx + 3, hy), (hx + 1, hy))
     assert selected == "ame", selected
+    os.write(master, b"\x1b")
+    settle()
+    x, y = centered(table, 3, "ROW_THREE")
+    y += table["y"] + 1
+    selected = drag((x + 1, y), (x + 10, y))
+    assert selected == "ROW_THREE", selected
     os.write(master, b"\x1b")
     settle()
     check_table(5)
@@ -582,7 +592,7 @@ try:
     assert wrapped[-1].endswith("HEADER_END"), wrapped
     tx = table["x"] + table["columnOffsets"][1] + table["padding"] + 3
     hy = table["y"] + table["rowOffsets"][0] + 3
-    selected = drag((tx, hy), (tx + len(wrapped[-1]), hy + len(wrapped) - 1))
+    selected = drag((tx, hy), (tx + table["columnWidths"][1] - 6, hy + len(wrapped) - 1))
     assert selected == table["rows"][0][1], selected
     os.write(master, b"\x1b")
     settle()

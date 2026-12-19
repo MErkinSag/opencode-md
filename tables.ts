@@ -10,11 +10,12 @@ type NativeCell = { textBufferView: TextBufferView }
 // OpenTUI only exposes uniform padding. Give the header three columns on each
 // side and one row above/below, while body cells keep two columns on each side.
 // Selection uses that same text geometry; hit testing still sees the full cell.
-function padHeader(table: TextTableRenderable, range: boolean) {
+function padHeader(table: TextTableRenderable, range: boolean, growth: number) {
   const keys = ["computeColumnWidths", "computeRowHeights", "applyLayoutToViews", "applySelectionToCells",
     "getFullCellSelectionCoords", "getCellAtLocalPosition", "findRowForLocalY"]
   const undo: (() => void)[] = []
   const cache = new WeakMap<Layout, Layout>()
+  const insets = new Map<TextBufferView, { x: number; y: number }>()
   let grid: Layout | undefined
   let offsetSelection = false
   const cells = () => Reflect.get(table, "_cells") as NativeCell[][]
@@ -38,19 +39,19 @@ function padHeader(table: TextTableRenderable, range: boolean) {
     finally { offsetSelection = previous }
   }
 
-  function selectHeader<T>(run: () => T): T {
+  function selectCells<T>(run: () => T): T {
     const restore: (() => void)[] = []
     const previous = offsetSelection
     try {
       // Native selection still owns column locking, direction, and copy text.
-      // Translate only screen-derived header coordinates into its inset view.
-      for (const cell of cells()[0] ?? []) {
+      // Translate screen coordinates only. The view handles horizontal alignment.
+      for (const [view, { x, y }] of insets) {
         for (const key of ["setLocalSelection", "updateLocalSelection"] as const) {
-          const view = cell.textBufferView
           const original = view[key]
           const own = Object.getOwnPropertyDescriptor(view, key)
           view[key] = (ax, ay, fx, fy, ...colors) =>
-            original.call(view, ax - Number(offsetSelection), ay, fx - Number(offsetSelection), fy, ...colors)
+            offsetSelection ? original.call(view, ax - x, ay - y, fx - x, fy - y, ...colors)
+              : original.call(view, ax, ay, fx, fy, ...colors)
           restore.push(() => {
             if (own) Object.defineProperty(view, key, own)
             else Reflect.deleteProperty(view, key)
@@ -93,7 +94,8 @@ function padHeader(table: TextTableRenderable, range: boolean) {
 
   // Leave an unfamiliar runtime's native geometry intact.
   if (!keys.every(key => typeof Reflect.get(table, key) === "function"))
-    return { draw: (run: (a: number, b: number) => unknown, a: number, b: number) => run(a, b), restore() {} }
+    return { draw: (run: (a: number, b: number) => unknown, a: number, b: number) => run(a, b), restore() {},
+      offset: (_view: TextBufferView) => 0 }
 
   for (const key of [...keys, "movedAnchor", "pressOffset"]) {
     const original = Reflect.get(table, key)
@@ -102,7 +104,15 @@ function padHeader(table: TextTableRenderable, range: boolean) {
     const wrapper = (...args: unknown[]) => {
       const run = () => Reflect.apply(original, table, args)
       if (key === "computeColumnWidths") {
-        // Reserve enough width for the larger inset, including narrow columns.
+        // Soften intrinsic widths before fitting to the pane. Keep the original
+        // measurements for row heights so wrapped lines still get enough space.
+        const measures = args[2]
+        if (growth < 1 && Array.isArray(measures)) {
+          args[2] = measures.map(row => row.map((cell: { widthColsMax: number } | undefined) => {
+            if (!cell || cell.widthColsMax <= 32) return cell
+            return { ...cell, widthColsMax: 32 + Math.ceil((cell.widthColsMax - 32) * growth) }
+          }))
+        }
         return withFields({ _cellPaddingX: table.cellPaddingX + 1 }, run)
       }
       if (key === "computeRowHeights") {
@@ -112,9 +122,24 @@ function padHeader(table: TextTableRenderable, range: boolean) {
       }
       if (key === "applyLayoutToViews") {
         run()
-        return withHeader(run)
+        withHeader(run)
+        const layout = args[0] as Layout
+        insets.clear()
+        cells().forEach((row, index) => {
+          const x = Number(index === 0)
+          const height = layout.rowHeights[index] - 2 * x
+          for (const cell of row) {
+            if (!cell) continue
+            const view = cell.textBufferView
+            view.setTextAlign?.("center")
+            const lines = height > 1 ? view.getVirtualLineCount?.() ?? height : height
+            const y = Math.max(0, Math.floor((height - lines) / 2))
+            if (x || y) insets.set(view, { x, y })
+          }
+        })
+        return
       }
-      if (key === "applySelectionToCells") return selectHeader(run)
+      if (key === "applySelectionToCells") return selectCells(run)
       if (key === "getFullCellSelectionCoords") {
         if (args[0] !== 0) return run()
         const coords = withFields({ _cellPaddingX: table.cellPaddingX + 1 }, run)
@@ -125,9 +150,11 @@ function padHeader(table: TextTableRenderable, range: boolean) {
       // across reflow. These probes must not be translated as screen positions.
       if (key === "pressOffset") return localSelection(run)
       if (key === "movedAnchor") return localSelection(() => {
-        if (Reflect.get(table, "_pressedCell")?.rowIdx === 0)
-          return withFields({ _cellPaddingX: table.cellPaddingX + 1 }, run)
-        return run()
+        const pressed = Reflect.get(table, "_pressedCell")
+        const cell = pressed && cells()[pressed.rowIdx]?.[pressed.colIdx]
+        const inset = cell && insets.get(cell.textBufferView)
+        if (!inset) return run()
+        return withFields({ _cellPaddingX: table.cellPaddingX + inset.x, _cellPaddingY: inset.y }, run)
       })
       return grid ? withLayout(grid, run) : run()
     }
@@ -139,6 +166,7 @@ function padHeader(table: TextTableRenderable, range: boolean) {
     })
   }
   return {
+    offset: (view: TextBufferView) => insets.get(view)?.y ?? 0,
     draw(run: (a: number, b: number) => unknown, a: number, b: number) {
       if (range) {
         if (a === 0 && b >= 0) withHeader(() => run(0, 0))
@@ -161,19 +189,22 @@ function padHeader(table: TextTableRenderable, range: boolean) {
 
 // Keep OpenTUI's table text buffers, layout, wrapping and selection. Decorate
 // changed cells once, and fill each cell's interior without painting the grid.
-export function createTables() {
+export function createTables(factor: unknown = 0.5) {
+  const growth = typeof factor === "number" && factor >= 0 && factor <= 1 ? factor : 0.5
   const states = new Map<TextTableRenderable, State>()
   const stats = { attached: 0, cells: 0, updates: 0 }
   let palette: Appearance
+  let rowColor: Appearance["header"]
 
   function layout(table: TextTableRenderable) {
-    table.columnWidthMode = "full"
+    table.columnWidthMode = "content"
     table.cellPaddingX = 2
     table.cellPaddingY = 0
     table.columnGap = 0
     table.border = true
     table.outerBorder = true
     table.showBorders = true
+    table.borderStyle = palette.grid
     table.borderColor = palette.border
   }
 
@@ -186,8 +217,8 @@ export function createTables() {
     if (!content?.get || !content.set || typeof paint !== "function") return
     const ownContent = Object.getOwnPropertyDescriptor(table, "content")
     const ownPaint = Object.getOwnPropertyDescriptor(table, paintKey)
-    const header = padHeader(table, paintKey === "drawCellRange")
-    const background = (row: number) => row === 0 ? palette.header : palette.row
+    const header = padHeader(table, paintKey === "drawCellRange", growth)
+    const background = (row: number) => row === 0 ? palette.header : rowColor
     const state: State = {
       source: table.content, cells: new WeakMap(),
       update() {
@@ -247,7 +278,9 @@ export function createTables() {
           buffer.fillRect(left, top, measured.columnWidths[column], height, background(row))
         }
       }
-      return header.draw((first, last) => Reflect.apply(paint, table, [buffer, first, last]), a, b)
+      const target = Object.create(buffer) as OptimizedBuffer
+      target.drawTextBuffer = (view, x, y) => buffer.drawTextBuffer(view, x, y + header.offset(view))
+      return header.draw((first, last) => Reflect.apply(paint, table, [target, first, last]), a, b)
     })
     states.set(table, state)
     stats.attached++
@@ -257,11 +290,14 @@ export function createTables() {
   return {
     stats,
     decorate,
-    palette(value: Appearance) {
+    palette(value: Appearance, canvas: Appearance["header"]) {
       for (const table of states.keys()) if (table.isDestroyed) states.delete(table)
-      if (palette === value) return
+      const row = value.row ?? canvas
+      if (palette === value && rowColor.equals(row)) return
+      rowColor = row
       palette = value
       for (const [table, state] of states) {
+        table.borderStyle = palette.grid
         table.borderColor = palette.border
         state.cells = new WeakMap()
         state.update()
@@ -280,9 +316,9 @@ export function createTables() {
           if (key === "resolveTableRenderableOptions") {
             // Markdown reapplies these native options to reused tables while
             // streaming, after it has updated their content.
-            return node.conceal ? { ...result, columnWidthMode: "full",
+            return node.conceal ? { ...result, columnWidthMode: "content",
               cellPaddingX: 2, cellPaddingY: 0, columnGap: 0,
-              border: true, outerBorder: true, showBorders: true, borderColor: palette.border } : result
+              border: true, outerBorder: true, showBorders: true, borderStyle: palette.grid, borderColor: palette.border } : result
           }
           const table = key === "createTextTableRenderable" ? result : args[0]
           if (node.conceal && table instanceof TextTableRenderable) decorate(table)
