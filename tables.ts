@@ -197,6 +197,9 @@ export function createTables(factor: unknown = 0.5) {
   let rowColor: Appearance["header"]
 
   function layout(table: TextTableRenderable) {
+    table.width = "auto"
+    table.marginLeft = 4
+    table.marginRight = 8
     table.columnWidthMode = "content"
     table.cellPaddingX = 2
     table.cellPaddingY = 0
@@ -249,6 +252,9 @@ export function createTables(factor: unknown = 0.5) {
       },
       restore() {
         if (table.isDestroyed) return
+        table.width = "100%"
+        table.marginLeft = 0
+        table.marginRight = 0
         if (ownContent) Object.defineProperty(table, "content", ownContent)
         else Reflect.deleteProperty(table, "content")
         if (ownPaint) Object.defineProperty(table, paintKey, ownPaint)
@@ -316,7 +322,7 @@ export function createTables(factor: unknown = 0.5) {
           if (key === "resolveTableRenderableOptions") {
             // Markdown reapplies these native options to reused tables while
             // streaming, after it has updated their content.
-            return node.conceal ? { ...result, columnWidthMode: "content",
+            return node.conceal ? { ...result, width: "auto", marginLeft: 4, marginRight: 8, columnWidthMode: "content",
               cellPaddingX: 2, cellPaddingY: 0, columnGap: 0,
               border: true, outerBorder: true, showBorders: true, borderStyle: palette.grid, borderColor: palette.border } : result
           }

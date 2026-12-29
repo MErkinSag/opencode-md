@@ -3,6 +3,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { BoxRenderable, CodeRenderable, MarkdownRenderable, ScrollBoxRenderable, TextRenderable, TextTableRenderable, rgbToHex, type OptimizedBuffer } from "@opentui/core"
 import { readFileSync, renameSync, writeFileSync } from "node:fs"
+import { pageContentBox } from "../../page.mjs"
 export default Plugin.define({
   id: "md-stream-test",
   setup(context) {
@@ -327,6 +328,7 @@ export default Plugin.define({
             x: node.x, y: node.y, width: node.width, height: node.height, background: rgbToHex(node.bg),
             box: box && { id: box.id, type: box.constructor.name, x: box.x, y: box.y,
               width: box.width, height: box.height, marginTop: box.marginTop,
+              container: box.parent && pageContentBox(box.parent),
               background: box instanceof BoxRenderable ? rgbToHex(box.backgroundColor) : undefined,
               labels: labels(box),
             },
@@ -344,6 +346,7 @@ export default Plugin.define({
         if (node instanceof TextTableRenderable) {
           const measured = Reflect.get(node, "_layout")
           tables.push({ x: node.x, y: node.y, width: node.width, height: node.height,
+            container: node.parent && pageContentBox(node.parent),
             rowOffsets: measured.rowOffsets, rowHeights: measured.rowHeights,
             columnOffsets: measured.columnOffsets, columnWidths: measured.columnWidths,
             padding: node.cellPaddingX, paddingY: node.cellPaddingY,
@@ -368,8 +371,10 @@ export default Plugin.define({
               for (const nested of child.getChildren()) texts(nested)
             }
             texts(content)
+            const list = row.parent
             lists.push({ marker: node.chunks.map(chunk => chunk.text).join(""), x: node.x,
-              textX: content.x, listX: row.parent.x, y: node.y, width: node.width, body })
+              textX: content.x, listX: list.x, listWidth: list.width,
+              container: list.parent && pageContentBox(list.parent), y: node.y, width: node.width, body })
           }
         }
         if (node instanceof MarkdownRenderable) {

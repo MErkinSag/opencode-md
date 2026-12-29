@@ -10,6 +10,7 @@ import { appearanceFor } from "./appearance"
 import { createTables } from "./tables"
 import { attachFenceReuse } from "./fence-reuse.mjs"
 import { attachBlockBackgrounds } from "./block-backgrounds.mjs"
+import { attachPage, pageContentBox, pageContentWidth, pagePadding, updatePage } from "./page.mjs"
 
 // Experimental adapter: the plugin API exposes code-block overrides but no
 // heading/quote/list hook yet. Wrap the MarkdownRenderable block hook on
@@ -18,7 +19,7 @@ export default Plugin.define({
   id: "md",
   async setup(context) {
     const raster = createRaster()
-    const attached = new Map<MarkdownRenderable, { key: string; original: unknown; wrapper: unknown; mode?: string; restoreLists?: () => void; restoreTables: () => void; restoreFences: () => void; restoreBackgrounds: () => void }>()
+    const attached = new Map<MarkdownRenderable, { key: string; original: unknown; wrapper: unknown; mode?: string; restoreLists?: () => void; restoreTables: () => void; restoreFences: () => void; restoreBackgrounds: () => void; restorePage: () => void }>()
     const headings = new Set<Heading>()
     const quotes = new Set<BoxRenderable>()
     const styledLists = new WeakSet<Renderable>()
@@ -58,7 +59,8 @@ export default Plugin.define({
       const existing = codePanels.get(code)
       if (existing && !existing.isDestroyed) return existing
       const box = new BoxRenderable(renderer, {
-        width: "100%", flexDirection: "column", flexShrink: 0, marginTop: 1,
+        width: "auto", flexDirection: "column", flexShrink: 0, marginTop: 1,
+        marginLeft: 4, marginRight: 8,
         paddingLeft: 2, paddingRight: 2, paddingBottom: 1,
         backgroundColor: context.theme.background.raised.base,
       })
@@ -133,7 +135,7 @@ export default Plugin.define({
         // A new block has no computed width yet. Measure against its mounted
         // Markdown owner before the first layout, rather than painting a
         // one-row placeholder and moving the scroll anchor on the next frame.
-        this.update(markdown.width, stacked)
+        this.update(pageContentWidth(markdown), stacked)
       }
       replace(text: string, level: number, original: () => Renderable | null) {
         if (this.fallback) return false
@@ -143,7 +145,7 @@ export default Plugin.define({
         this.update()
         return true
       }
-      update(columns = this.width || this.markdown.width, grouped?: boolean) {
+      update(columns = pageContentWidth(this.markdown), grouped?: boolean) {
         if (this.isDestroyed || columns < 2) return
         // OpenTUI inserts a full Markdown row before the following block.
         // The heading already supplies its own bottom gap: cancel that extra
@@ -234,8 +236,11 @@ export default Plugin.define({
         return
       }
       lists.passes++
+      node.width = "auto"
+      node.marginLeft = 4
+      node.marginRight = 8
+      node.paddingLeft = 2
       if (!styledLists.has(node)) {
-        node.paddingLeft = 2
         styledLists.add(node)
         lists.layouts++
       }
@@ -288,7 +293,12 @@ export default Plugin.define({
           const list = Reflect.get(node, "_shown")?.[args[0] as number]?.default
           if (!(list instanceof BoxRenderable) || list.isDestroyed) return result
           if (!enabled || !node.conceal) {
-            if (styledLists.delete(list)) list.paddingLeft = 0
+            if (styledLists.delete(list)) {
+              list.width = "100%"
+              list.marginLeft = 0
+              list.marginRight = 0
+              list.paddingLeft = 0
+            }
             return result
           }
           let depth = 0
@@ -352,12 +362,18 @@ export default Plugin.define({
         saved.restoreLists?.()
         saved.restoreTables()
         saved.restoreFences()
+        saved.restorePage()
         // Access is guarded by runtime feature detection for OpenTUI 0.8/0.9.
         Reflect.set(node, saved.key, saved.original)
         if (saved.mode !== undefined) Reflect.set(node, "internalBlockMode", saved.mode)
       }
       attached.clear()
       tables.restore()
+      for (const quote of quotes) if (!quote.isDestroyed) {
+        quote.width = "100%"
+        quote.marginLeft = 0
+        quote.marginRight = 0
+      }
       quotes.clear()
       raster.clear()
     }
@@ -369,6 +385,7 @@ export default Plugin.define({
           const key = "renderBlock" in node ? "renderBlock" : "renderNode" in node ? "renderNode" : undefined
           if (!key) { failure = "This OpenTUI version has no custom Markdown block renderer."; return }
           const original = Reflect.get(node, key)
+          const restorePage = attachPage(node)
           const restoreLists = attachLists(node)
           const restoreTables = tables.attach(node)
           const restoreBackgrounds = attachBlockBackgrounds(node, quotes, codePanels)
@@ -407,6 +424,9 @@ export default Plugin.define({
                 quote.borderColor = context.theme.markdown.blockQuote
                 quote.backgroundColor = context.theme.background.raised.base
                 quote.shouldFill = true
+                quote.width = "auto"
+                quote.marginLeft = 4
+                quote.marginRight = 8
                 quote.paddingLeft = 2
                 quote.paddingRight = 1
                 quote.paddingY = 1
@@ -434,7 +454,7 @@ export default Plugin.define({
               blocks?.[index - 1]?.renderable instanceof Heading)
           }
           const mode = "internalBlockMode" in node ? Reflect.get(node, "internalBlockMode") : undefined
-          attached.set(node, { key, original, wrapper, mode, restoreLists, restoreTables, restoreFences, restoreBackgrounds })
+          attached.set(node, { key, original, wrapper, mode, restoreLists, restoreTables, restoreFences, restoreBackgrounds, restorePage })
           if (mode !== undefined) Reflect.set(node, "internalBlockMode", "top-level")
           Reflect.set(node, key, wrapper)
         }
@@ -455,6 +475,7 @@ export default Plugin.define({
       }
       for (const node of quotes) if (node.isDestroyed) quotes.delete(node)
       scan(renderer.root)
+      for (const node of attached.keys()) if (!node.isDestroyed) updatePage(node)
       for (const heading of headings) heading.update()
     }
     const diagnostics = () => ({
@@ -465,7 +486,16 @@ export default Plugin.define({
       resolution: renderer.resolution,
       selection: renderer.getSelection()?.getSelectedText() ?? "",
       quotes: [...quotes].map(node => ({ x: node.x, y: node.y, width: node.width, height: node.height,
-        border: node.border, background: rgbToHex(node.backgroundColor) })),
+        border: node.border, background: rgbToHex(node.backgroundColor), padding: pagePadding(node),
+        margin: { left: node.getMargin(Yoga.Edge.Left).value, right: node.getMargin(Yoga.Edge.Right).value },
+        host: node.parent && pageContentBox(node.parent) })),
+      pages: [...attached.keys()].filter(node => !node.isDestroyed).map(node => {
+        const first = node.getChildren()[0]
+        const host = node.parent
+        return { x: node.x, y: node.y, width: node.width, height: node.height, padding: pagePadding(node),
+          first: first && { x: first.x, y: first.y, width: first.width, height: first.height },
+          host: host && { x: host.x, width: host.width } }
+      }),
       nodes: [...headings].map(node => ({ x: node.x, y: node.y, width: node.width, height: node.height, image: node.inspect() })),
     })
     const dump = () => {

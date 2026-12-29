@@ -45,6 +45,16 @@ All styling starts on in each TUI. Terminals without image support use styled
 native-size headings automatically. If an existing TUI does not list `/md`, run
 `/reload` to reload plugins.
 
+### Page padding
+
+Each Markdown message targets eight terminal columns of padding on the left and
+right, and one row above and below. A small horizontal compensation cancels
+OpenCode's asymmetric host-message inset, keeping the final visible gutters equal
+across resizes. The page-level inset applies consistently to body text,
+headings, lists, tables, quotes, and code panels, with wrapping adjusted to the
+narrower content width.
+`/md off` restores the host's original padding.
+
 ### Headings
 
 Headings use the font family selected in Ghostty.
@@ -77,7 +87,9 @@ and native resources released when the adapter is detached.
 ### Tables
 
 Tables have a gray header with bold black labels and uniform white body rows.
-Body cells have two spaces on each side; header cells have three.
+Body cells have two spaces on each side; header cells have three. Each table is
+inset four columns from the surrounding text area on the left and eight on the
+right.
 Backgrounds fill each cell's entire interior,
 including vertical/horizontal padding, empty cells, and wrapped lines. The outer
 border and inner grid keep their own neutral color. Inline code retains its
@@ -107,7 +119,9 @@ content, and a lowercase language label on a contrasting full-width title row
 (slightly darker in light mode). This includes `text`, `txt`, `plaintext`, bare
 triple-backtick fences, and programming languages. Unlabelled blocks use `text`.
 Each box has one blank row above it, outside the shaded panel. The title row sits
-at the panel's top edge. Content has two spaces of padding on each horizontal side.
+at the panel's top edge. Content has two spaces of padding on each horizontal side,
+and the panel itself is inset four columns from the surrounding text area on the
+left and eight on the right.
 Native syntax highlighting, selection, and streaming are preserved. Markdown
 inside a fence stays literal, including asterisks, backticks, and indentation.
 Custom code-block widgets supplied by other plugins retain their own presentation.
@@ -133,18 +147,20 @@ cannot read images. Source-mode Markdown keeps its native syntax.
 ### Blockquotes
 
 Markdown `>` quotes have a theme-aware left rule, subtle background, and padded
-content. They use OpenCode's native quote/text widgets, preserving selection,
-inline formatting, lists, nested quotes, and streaming text. Like JSON styling,
-this is enabled whenever `md` styling is on.
+content. Each quote is inset four columns from the surrounding text area on the
+left and eight on the right. They use OpenCode's native quote/text widgets,
+preserving selection, inline formatting, lists, nested quotes, and streaming
+text. Like JSON styling, this is enabled whenever `md` styling is on.
 Ordinary quotation marks in prose do not create a blockquote.
 
 ### Bullet and numbered lists
 
 Lists use native, selectable text with two cells of extra indentation and a
-single space after the marker. Bullets use `•`, alternating with `◦` for
-nested lists. Numbered lists retain their starting number and right-aligned
-number column, including transitions from one to two digits. Wrapped lines
-stay aligned beneath the item text.
+single space after the marker. Each list is also inset four columns from the
+surrounding text area on the left and eight on the right. Bullets use `•`,
+alternating with `◦` for nested lists. Numbered lists retain their starting
+number and right-aligned number column, including transitions from one to two
+digits. Wrapped lines stay aligned beneath the item text.
 
 Lists keep one blank row above and below the whole block, shared between
 adjacent lists. A final item's trailing blank line is removed so it does not

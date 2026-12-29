@@ -156,7 +156,27 @@ try:
         raise SystemExit(0)
     assert diag()["plugin"] == "md" and diag()["enabled"], diag()
     assert diag()["headings"] > 0 and diag()["quotes"], "md should enable every style together"
-    assert all(quote["border"] == ["left"] and quote["height"] >= 3 for quote in diag()["quotes"])
+    assert all(quote["border"] == ["left"] and quote["height"] >= 3
+               and quote["padding"]["left"] == 2 and quote["padding"]["right"] == 1
+               and quote["margin"]["left"] == 4 and quote["margin"]["right"] == 8
+               and quote["x"] - quote["host"]["x"] == 4
+               and quote["host"]["x"] + quote["host"]["width"] - quote["x"] - quote["width"] == 8
+               for quote in diag()["quotes"]), diag()["quotes"]
+    pages = diag()["pages"]
+    def spaced_page(page):
+        first = page["first"]
+        if not first:
+            return True
+        host = page["host"] or page
+        left = first["x"] - host["x"]
+        right = host["x"] + host["width"] - first["x"] - first["width"]
+        return (right == left
+                and first["x"] - page["x"] == page["padding"]["left"]
+                and page["x"] + page["width"] - first["x"] - first["width"] == page["padding"]["right"]
+                and first["y"] - page["y"] >= 1)
+    assert pages and all(page["padding"]["left"] == 8 and page["padding"]["right"] >= 8
+                         and page["padding"]["top"] == 1 and page["padding"]["bottom"] == 1
+                         and spaced_page(page) for page in pages), pages
     os.write(master, b"/md off\r")
     wait(lambda: diag()["enabled"] is False and diag()["attached"] == 0, "Disable md styling")
     settle()
@@ -300,7 +320,11 @@ try:
     items = listing()
     def item(prefix):
         return next(item for item in items if item["body"] and item["body"][0]["content"].startswith(prefix))
-    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
+    def inset_list(entry, left=4, right=8):
+        container = entry["container"]
+        return (entry["listX"] - container["x"] == left
+                and container["x"] + container["width"] - entry["listX"] - entry["listWidth"] == right)
+    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
     assert item("BULLET_FIRST")["marker"].strip() == "•", items
     assert item("NESTED_BULLET")["marker"].strip() == "◦", items
     assert item("NUMBER_NINE")["marker"].strip() == "9.", items
@@ -337,7 +361,7 @@ try:
     settle()
     items = listing()
     assert item("NUMBER_NINE")["textX"] == item("NUMBER_TEN")["textX"] == item("NUMBER_ELEVEN")["textX"], items
-    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
+    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
     assert all(entry["textX"] == entry["x"] + entry["width"] for entry in items), items
     decoration = diag()["lists"].copy()
     rasters = diag()["raster"]["renders"]
@@ -356,7 +380,7 @@ try:
     assert item("TASK_OPEN")["marker"].strip() == "• ☐" and item("TASK_DONE")["marker"].strip() == "• ☑", items
     assert item("STREAMED_NINE")["marker"].strip() == "9." and item("STREAMED_TEN")["marker"].strip() == "10.", items
     assert item("STREAMED_NINE")["textX"] == item("STREAMED_TEN")["textX"], items
-    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
+    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
     assert all(entry["textX"] == entry["x"] + entry["width"] for entry in items), items
     assert [(gap.get("before"), gap.get("after")) for gap in list_spacing()] == [(1, 1), (1, 1), (1, 1), (1, None)], list_spacing()
     os.write(master, b"/md-test task-toggle\r")
@@ -364,13 +388,13 @@ try:
                      and entry["body"][0]["content"].startswith("TASK_OPEN") for entry in listing()), "Checkbox state update")
     os.write(master, b"/md-test source\r")
     wait(lambda: any(entry["marker"].strip() == "-" for entry in listing()), "Source mode restores native markers")
-    assert all(entry["x"] == entry["listX"] for entry in listing()), listing()
+    assert all(entry["x"] == entry["listX"] and inset_list(entry, 0, 0) for entry in listing()), listing()
     assert all(gap.get("before", 1) >= 1 for gap in list_spacing()), list_spacing()
     os.write(master, b"/md-test conceal\r")
     wait(lambda: bool(listing()) and all("-" not in entry["marker"] for entry in listing()), "Concealed list styling returns")
     items = listing()
     assert item("BULLET_FIRST")["marker"].strip() == "•" and item("NESTED_BULLET")["marker"].strip() == "◦", items
-    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
+    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
     assert item("TASK_OPEN")["marker"].strip() == "• ☑", items
     assert [(gap.get("before"), gap.get("after")) for gap in list_spacing()] == [(1, 1), (1, 1), (1, 1), (1, None)], list_spacing()
     os.write(master, b"/md off\r")
@@ -378,14 +402,14 @@ try:
          "Disable md restores native list markers")
     settle()
     items = listing()
-    assert all(entry["x"] == entry["listX"] for entry in items), items
+    assert all(entry["x"] == entry["listX"] and inset_list(entry, 0, 0) for entry in items), items
     assert diag()["attached"] == 0, diag()
     os.write(master, b"/md on\r")
     wait(lambda: diag()["enabled"] and bool(listing()) and all("-" not in entry["marker"] for entry in listing()),
          "Enable md restores decorated lists")
     settle()
     items = listing()
-    assert all(entry["x"] == entry["listX"] + 2 for entry in items), items
+    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
     assert diag()["raster"]["renders"] == rasters, "List updates caused image rasterization"
     os.write(master, b"/md-test inline\r")
     def inline():
@@ -447,6 +471,7 @@ try:
             assert all(span["bg"] == surface for span in node["chunks"] if prefix in span["text"]), (command, node)
         if styled:
             check_quote("INLINE_QUOTE", "QUOTE_BOLD", "QUOTE_ITALIC", "QUOTE_CODE")
+    columns = 100
     lines = 70
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, columns * 16, lines * 32))
     os.kill(child.pid, signal.SIGWINCH)
@@ -473,6 +498,8 @@ try:
         assert len(table["rows"]) == row_count, table
         assert table["borders"], "Table styling removed the outer/inner grid"
         assert table["padding"] == 2, "Body cells need two spaces on each side"
+        assert table["x"] - table["container"]["x"] == 4, table
+        assert table["container"]["x"] + table["container"]["width"] - table["x"] - table["width"] == 8, table
         assert table["paddingY"] == 0, "Compact table cells should not add blank padding rows"
         assert table["rowHeights"][0] >= 3, "Header needs one filled row above and below its labels"
         assert all(height == 1 for row, height in enumerate(table["rowHeights"]) if row not in (0, 3)), table
@@ -558,7 +585,7 @@ try:
     table_work = diag()["tables"].copy()
     old_width = table["width"]
     old_height = table["rowHeights"][3]
-    columns = 80
+    columns = 120
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, columns * 16, lines * 32))
     os.kill(child.pid, signal.SIGWINCH)
     wait(lambda: table_data()["tables"][0]["width"] > old_width, "Native table resize")
@@ -609,6 +636,8 @@ try:
         for fence in data["fences"]:
             box = fence["box"]
             assert box["marginTop"] == 1, fence
+            assert box["x"] - box["container"]["x"] == 4, fence
+            assert box["container"]["x"] + box["container"]["width"] - box["x"] - box["width"] == 8, fence
             above = painted_cells(fence["above"])[box["x"]:box["x"] + box["width"]]
             assert len(above) == box["width"] and all(cell["char"] == " " for cell in above), fence
             assert box["background"] == fence["background"] == data["background"], fence
