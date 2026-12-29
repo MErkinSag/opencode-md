@@ -174,7 +174,7 @@ try:
                 and first["x"] - page["x"] == page["padding"]["left"]
                 and page["x"] + page["width"] - first["x"] - first["width"] == page["padding"]["right"]
                 and first["y"] - page["y"] >= 1)
-    assert pages and all(page["padding"]["left"] == 8 and page["padding"]["right"] >= 8
+    assert pages and all(page["padding"]["left"] == 10 and page["padding"]["right"] >= 10
                          and page["padding"]["top"] == 1 and page["padding"]["bottom"] == 1
                          and spaced_page(page) for page in pages), pages
     os.write(master, b"/md off\r")

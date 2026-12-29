@@ -47,7 +47,7 @@ native-size headings automatically. If an existing TUI does not list `/md`, run
 
 ### Page padding
 
-Each Markdown message targets eight terminal columns of padding on the left and
+Each Markdown message targets ten terminal columns of padding on the left and
 right, and one row above and below. A small horizontal compensation cancels
 OpenCode's asymmetric host-message inset, keeping the final visible gutters equal
 across resizes. The page-level inset applies consistently to body text,
