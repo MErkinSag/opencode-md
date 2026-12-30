@@ -138,6 +138,9 @@ try:
     from heading_stream import verify as verify_heading_stream
     if os.environ.get("MD_TEST_CASE") == "headings":
         result = verify_heading_stream(master, READY, wait, settle, diag, output)
+        assert all(node["host"] and node["x"] - node["host"]["x"] == -2
+                   and node["host"]["x"] + node["host"]["width"] - node["x"] - node["width"] == -2
+                   for node in diag()["nodes"]), diag()["nodes"]
         old_width = diag()["nodes"][-1]["width"]
         for columns in [72, 120]:
             fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, columns * 16, lines * 32))
@@ -170,13 +173,17 @@ try:
         host = page["host"] or page
         left = first["x"] - host["x"]
         right = host["x"] + host["width"] - first["x"] - first["width"]
+        outset = 2 if first["heading"] else 0
         return (right == left
-                and first["x"] - page["x"] == page["padding"]["left"]
-                and page["x"] + page["width"] - first["x"] - first["width"] == page["padding"]["right"]
+                and first["x"] - page["x"] == page["padding"]["left"] - outset
+                and page["x"] + page["width"] - first["x"] - first["width"] == page["padding"]["right"] - outset
                 and first["y"] - page["y"] >= 1)
-    assert pages and all(page["padding"]["left"] == 10 and page["padding"]["right"] >= 10
+    assert pages and all(page["padding"]["left"] == 12 and page["padding"]["right"] >= 12
                          and page["padding"]["top"] == 1 and page["padding"]["bottom"] == 1
                          and spaced_page(page) for page in pages), pages
+    assert all(node["host"] and node["x"] - node["host"]["x"] == -2
+               and node["host"]["x"] + node["host"]["width"] - node["x"] - node["width"] == -2
+               for node in diag()["nodes"]), diag()["nodes"]
     os.write(master, b"/md off\r")
     wait(lambda: diag()["enabled"] is False and diag()["attached"] == 0, "Disable md styling")
     settle()
@@ -320,11 +327,16 @@ try:
     items = listing()
     def item(prefix):
         return next(item for item in items if item["body"] and item["body"][0]["content"].startswith(prefix))
-    def inset_list(entry, left=4, right=8):
+    def inset_list(entry, left=0, right=4):
         container = entry["container"]
         return (entry["listX"] - container["x"] == left
                 and container["x"] + container["width"] - entry["listX"] - entry["listWidth"] == right)
-    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
+    def expected_list_inset(entry):
+        content = entry["body"][0]["content"] if entry["body"] else ""
+        nested = content.startswith(("NESTED_BULLET", "Another nested item", "NESTED_NUMBER"))
+        left, right = (4, 8) if nested else (0, 4)
+        return entry["x"] == entry["listX"] + 2 and inset_list(entry, left, right)
+    assert all(expected_list_inset(entry) for entry in items), items
     assert item("BULLET_FIRST")["marker"].strip() == "•", items
     assert item("NESTED_BULLET")["marker"].strip() == "◦", items
     assert item("NUMBER_NINE")["marker"].strip() == "9.", items
@@ -361,7 +373,7 @@ try:
     settle()
     items = listing()
     assert item("NUMBER_NINE")["textX"] == item("NUMBER_TEN")["textX"] == item("NUMBER_ELEVEN")["textX"], items
-    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
+    assert all(expected_list_inset(entry) for entry in items), items
     assert all(entry["textX"] == entry["x"] + entry["width"] for entry in items), items
     decoration = diag()["lists"].copy()
     rasters = diag()["raster"]["renders"]
@@ -380,7 +392,7 @@ try:
     assert item("TASK_OPEN")["marker"].strip() == "• ☐" and item("TASK_DONE")["marker"].strip() == "• ☑", items
     assert item("STREAMED_NINE")["marker"].strip() == "9." and item("STREAMED_TEN")["marker"].strip() == "10.", items
     assert item("STREAMED_NINE")["textX"] == item("STREAMED_TEN")["textX"], items
-    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
+    assert all(expected_list_inset(entry) for entry in items), items
     assert all(entry["textX"] == entry["x"] + entry["width"] for entry in items), items
     assert [(gap.get("before"), gap.get("after")) for gap in list_spacing()] == [(1, 1), (1, 1), (1, 1), (1, None)], list_spacing()
     os.write(master, b"/md-test task-toggle\r")
@@ -394,7 +406,7 @@ try:
     wait(lambda: bool(listing()) and all("-" not in entry["marker"] for entry in listing()), "Concealed list styling returns")
     items = listing()
     assert item("BULLET_FIRST")["marker"].strip() == "•" and item("NESTED_BULLET")["marker"].strip() == "◦", items
-    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
+    assert all(expected_list_inset(entry) for entry in items), items
     assert item("TASK_OPEN")["marker"].strip() == "• ☑", items
     assert [(gap.get("before"), gap.get("after")) for gap in list_spacing()] == [(1, 1), (1, 1), (1, 1), (1, None)], list_spacing()
     os.write(master, b"/md off\r")
@@ -409,7 +421,7 @@ try:
          "Enable md restores decorated lists")
     settle()
     items = listing()
-    assert all(entry["x"] == entry["listX"] + 2 and inset_list(entry) for entry in items), items
+    assert all(expected_list_inset(entry) for entry in items), items
     assert diag()["raster"]["renders"] == rasters, "List updates caused image rasterization"
     os.write(master, b"/md-test inline\r")
     def inline():

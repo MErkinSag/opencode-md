@@ -1,6 +1,7 @@
 import { Yoga } from "@opentui/core"
 
-export const PAGE_PADDING = Object.freeze({ left: 10, right: 10, top: 1, bottom: 1 })
+export const PAGE_PADDING = Object.freeze({ left: 12, right: 12, top: 1, bottom: 1 })
+export const HEADING_OUTSET = 2
 
 const edges = [
   ["left", Yoga.Edge.Left, "paddingLeft"],
@@ -63,4 +64,8 @@ export function pageContentBox(node) {
   const padding = pagePadding(node)
   const left = Number.isFinite(padding.left) ? padding.left : 0
   return { x: node.x + left, width: pageContentWidth(node) }
+}
+
+export function pageHeadingWidth(node) {
+  return pageContentWidth(node) + HEADING_OUTSET * 2
 }

@@ -300,6 +300,7 @@ export default Plugin.define({
           instance: instance(child), text: Reflect.get(child, "text"),
           imageInstance: child.getChildren()[0] && instance(child.getChildren()[0]),
           x: child.x, y: child.y, width: child.width, height: child.height,
+          host: child.parent && pageContentBox(child.parent),
           image: Reflect.get(child, "inspect")?.call(child),
         })),
       })

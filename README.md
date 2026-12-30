@@ -47,13 +47,14 @@ native-size headings automatically. If an existing TUI does not list `/md`, run
 
 ### Page padding
 
-Each Markdown message targets ten terminal columns of padding on the left and
-right, and one row above and below. A small horizontal compensation cancels
-OpenCode's asymmetric host-message inset, keeping the final visible gutters equal
-across resizes. The page-level inset applies consistently to body text,
-headings, lists, tables, quotes, and code panels, with wrapping adjusted to the
-narrower content width.
-`/md off` restores the host's original padding.
+Paragraphs, tables, quotes, and code panels target twelve terminal columns of
+padding on the left and right, with one row above and below. Headings retain
+their previous ten-column page gutters. Outermost lists sit two columns farther
+left than their previous position, with nested indentation unchanged. A small
+horizontal compensation cancels OpenCode's asymmetric
+host-message inset, keeping the final visible gutters equal across resizes.
+Wrapping adjusts to each element's content width. `/md off` restores the host's
+original padding.
 
 ### Headings
 
@@ -156,11 +157,14 @@ Ordinary quotation marks in prose do not create a blockquote.
 ### Bullet and numbered lists
 
 Lists use native, selectable text with two cells of extra indentation and a
-single space after the marker. Each list is also inset four columns from the
-surrounding text area on the left and eight on the right. Bullets use `•`,
+single space after the marker. Each outermost list aligns with the surrounding
+text area on the left and has a four-column inset on the right, placing the whole
+list two columns farther left. Nested lists retain their four-column left and
+eight-column right insets relative to the parent item. Bullets use `•`,
 alternating with `◦` for nested lists. Numbered lists retain their starting
 number and right-aligned number column, including transitions from one to two
-digits. Wrapped lines stay aligned beneath the item text.
+digits. Wrapped lines stay
+aligned beneath the item text.
 
 Lists keep one blank row above and below the whole block, shared between
 adjacent lists. A final item's trailing blank line is removed so it does not

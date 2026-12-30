@@ -10,7 +10,7 @@ import { appearanceFor } from "./appearance"
 import { createTables } from "./tables"
 import { attachFenceReuse } from "./fence-reuse.mjs"
 import { attachBlockBackgrounds } from "./block-backgrounds.mjs"
-import { attachPage, pageContentBox, pageContentWidth, pagePadding, updatePage } from "./page.mjs"
+import { attachPage, HEADING_OUTSET, pageContentBox, pageHeadingWidth, pagePadding, updatePage } from "./page.mjs"
 
 // Experimental adapter: the plugin API exposes code-block overrides but no
 // heading/quote/list hook yet. Wrap the MarkdownRenderable block hook on
@@ -21,6 +21,7 @@ export default Plugin.define({
     const raster = createRaster()
     const attached = new Map<MarkdownRenderable, { key: string; original: unknown; wrapper: unknown; mode?: string; restoreLists?: () => void; restoreTables: () => void; restoreFences: () => void; restoreBackgrounds: () => void; restorePage: () => void }>()
     const headings = new Set<Heading>()
+    const nativeHeadings = new Map<Renderable, { width: unknown; left?: number | string; right?: number | string }>()
     const quotes = new Set<BoxRenderable>()
     const styledLists = new WeakSet<Renderable>()
     const styledRows = new WeakSet<Renderable>()
@@ -47,6 +48,18 @@ export default Plugin.define({
     }
     const supported = () => renderer.capabilities?.kitty_graphics || renderer.capabilities?.image_protocol === "kitty"
     const color = () => rgbToHex(appearanceFor(context.themeMode).heading)
+    function styleNativeHeading(node: Renderable) {
+      if (!nativeHeadings.has(node)) {
+        const left = node.getMargin(Yoga.Edge.Left)
+        const right = node.getMargin(Yoga.Edge.Right)
+        const value = (margin: typeof left) => margin.unit === Yoga.Unit.Percent ? `${margin.value}%`
+          : Number.isFinite(margin.value) ? margin.value : undefined
+        nativeHeadings.set(node, { width: node.width, left: value(left), right: value(right) })
+      }
+      node.width = "auto"
+      node.marginLeft = -HEADING_OUTSET
+      node.marginRight = -HEADING_OUTSET
+    }
     function codePanel(code: Renderable | null, block: { text: string; lang?: string }, reusable = false) {
       // Keep native code buffers and syntax highlighting. A renderer supplied
       // by another plugin can return its own widget, which passes through.
@@ -130,12 +143,13 @@ export default Plugin.define({
       private inset = -1
       private bottom = 0
       constructor(private markdown: MarkdownRenderable, private text: string, private level: number, private original: () => Renderable | null, stacked = false) {
-        super(renderer, { width: "100%", height: 1, flexShrink: 0 })
+        super(renderer, { width: "auto", height: 1, flexShrink: 0,
+          marginLeft: -HEADING_OUTSET, marginRight: -HEADING_OUTSET })
         headings.add(this)
         // A new block has no computed width yet. Measure against its mounted
         // Markdown owner before the first layout, rather than painting a
         // one-row placeholder and moving the scroll anchor on the next frame.
-        this.update(pageContentWidth(markdown), stacked)
+        this.update(pageHeadingWidth(markdown), stacked)
       }
       replace(text: string, level: number, original: () => Renderable | null) {
         if (this.fallback) return false
@@ -145,7 +159,7 @@ export default Plugin.define({
         this.update()
         return true
       }
-      update(columns = pageContentWidth(this.markdown), grouped?: boolean) {
+      update(columns = pageHeadingWidth(this.markdown), grouped?: boolean) {
         if (this.isDestroyed || columns < 2) return
         // OpenTUI inserts a full Markdown row before the following block.
         // The heading already supplies its own bottom gap: cancel that extra
@@ -237,8 +251,10 @@ export default Plugin.define({
       }
       lists.passes++
       node.width = "auto"
-      node.marginLeft = 4
-      node.marginRight = 8
+      // Keep outermost lists slightly left of the body padding exception.
+      // Nested lists retain their indentation relative to the parent item.
+      node.marginLeft = depth === 0 ? 0 : 4
+      node.marginRight = depth === 0 ? 4 : 8
       node.paddingLeft = 2
       if (!styledLists.has(node)) {
         styledLists.add(node)
@@ -368,6 +384,12 @@ export default Plugin.define({
         if (saved.mode !== undefined) Reflect.set(node, "internalBlockMode", saved.mode)
       }
       attached.clear()
+      for (const [node, saved] of nativeHeadings) if (!node.isDestroyed) {
+        Reflect.set(node, "width", saved.width)
+        Reflect.set(node, "marginLeft", saved.left)
+        Reflect.set(node, "marginRight", saved.right)
+      }
+      nativeHeadings.clear()
       tables.restore()
       for (const quote of quotes) if (!quote.isDestroyed) {
         quote.width = "100%"
@@ -435,7 +457,12 @@ export default Plugin.define({
               }
               return quote
             }
-            if (kind !== "heading" || !supported()) return original?.(block, render)
+            if (kind !== "heading") return original?.(block, render)
+            if (!supported()) {
+              const heading = original?.(block, render)
+              if (heading) styleNativeHeading(heading)
+              return heading
+            }
             // Old marked tokens contain Markdown markers; the newer parser's
             // block.text is already display text. Use nested token text on 0.8.
             const plain = (tokens: { text?: string; tokens?: unknown[] }[]): string =>
@@ -493,10 +520,11 @@ export default Plugin.define({
         const first = node.getChildren()[0]
         const host = node.parent
         return { x: node.x, y: node.y, width: node.width, height: node.height, padding: pagePadding(node),
-          first: first && { x: first.x, y: first.y, width: first.width, height: first.height },
+          first: first && { x: first.x, y: first.y, width: first.width, height: first.height, heading: first instanceof Heading },
           host: host && { x: host.x, width: host.width } }
       }),
-      nodes: [...headings].map(node => ({ x: node.x, y: node.y, width: node.width, height: node.height, image: node.inspect() })),
+      nodes: [...headings].map(node => ({ x: node.x, y: node.y, width: node.width, height: node.height,
+        host: node.parent && pageContentBox(node.parent), image: node.inspect() })),
     })
     const dump = () => {
       if (typeof context.options.diagnostics === "string") writeFileSync(context.options.diagnostics, JSON.stringify(diagnostics()))

@@ -40,6 +40,10 @@ def verify(master, ready, wait, settle, diag, output):
             assert [(h["instance"], h["imageInstance"]) for h in frame["headings"][:count]] == identities, (
                 "Streaming replaced an unchanged heading/image", frame)
             for heading in frame["headings"]:
+                host = heading["host"]
+                assert host and heading["x"] - host["x"] == -2, ("Heading lost its body-padding exception", frame)
+                assert host["x"] + host["width"] - heading["x"] - heading["width"] == -2, (
+                    "Heading right edge lost its body-padding exception", frame)
                 image = heading.get("image")
                 assert image and image["height"] > 1, ("Painted a placeholder heading", frame)
                 assert image["y"] >= heading["y"] and image["y"] + image["height"] == heading["y"] + heading["height"], (
