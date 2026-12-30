@@ -1,5 +1,12 @@
 import { createCanvas } from "@napi-rs/canvas"
 
+// Streamed image replacement must not adopt a stale global selection merely
+// because layout movement made its coordinates overlap this heading. OpenTUI's
+// touched list is the ownership boundary used by native selectable renderables.
+export function selectionForUpdate(selection, renderable) {
+  return selection?.touchedRenderables.includes(renderable) ? selection : null
+}
+
 // Map terminal-cell mouse coordinates onto the proportional glyph geometry.
 // Offsets are UTF-16 boundaries supplied by Intl.Segmenter, so selections never
 // split a surrogate pair, combining sequence, or joined emoji.

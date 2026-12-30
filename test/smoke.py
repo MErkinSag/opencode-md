@@ -138,8 +138,8 @@ try:
     from heading_stream import verify as verify_heading_stream
     if os.environ.get("MD_TEST_CASE") == "headings":
         result = verify_heading_stream(master, READY, wait, settle, diag, output)
-        assert all(node["host"] and node["x"] - node["host"]["x"] == -2
-                   and node["host"]["x"] + node["host"]["width"] - node["x"] - node["width"] == -2
+        assert all(node["host"] and node["x"] - node["host"]["x"] == -3
+                   and node["host"]["x"] + node["host"]["width"] - node["x"] - node["width"] == -3
                    for node in diag()["nodes"]), diag()["nodes"]
         old_width = diag()["nodes"][-1]["width"]
         for columns in [72, 120]:
@@ -173,16 +173,16 @@ try:
         host = page["host"] or page
         left = first["x"] - host["x"]
         right = host["x"] + host["width"] - first["x"] - first["width"]
-        outset = 2 if first["heading"] else 0
+        outset = 3 if first["heading"] else 0
         return (right == left
                 and first["x"] - page["x"] == page["padding"]["left"] - outset
                 and page["x"] + page["width"] - first["x"] - first["width"] == page["padding"]["right"] - outset
                 and first["y"] - page["y"] >= 1)
-    assert pages and all(page["padding"]["left"] == 12 and page["padding"]["right"] >= 12
+    assert pages and all(page["padding"]["left"] == 13 and page["padding"]["right"] >= 13
                          and page["padding"]["top"] == 1 and page["padding"]["bottom"] == 1
                          and spaced_page(page) for page in pages), pages
-    assert all(node["host"] and node["x"] - node["host"]["x"] == -2
-               and node["host"]["x"] + node["host"]["width"] - node["x"] - node["width"] == -2
+    assert all(node["host"] and node["x"] - node["host"]["x"] == -3
+               and node["host"]["x"] + node["host"]["width"] - node["x"] - node["width"] == -3
                for node in diag()["nodes"]), diag()["nodes"]
     os.write(master, b"/md off\r")
     wait(lambda: diag()["enabled"] is False and diag()["attached"] == 0, "Disable md styling")
@@ -327,14 +327,14 @@ try:
     items = listing()
     def item(prefix):
         return next(item for item in items if item["body"] and item["body"][0]["content"].startswith(prefix))
-    def inset_list(entry, left=0, right=4):
+    def inset_list(entry, left=-1, right=3):
         container = entry["container"]
         return (entry["listX"] - container["x"] == left
                 and container["x"] + container["width"] - entry["listX"] - entry["listWidth"] == right)
     def expected_list_inset(entry):
         content = entry["body"][0]["content"] if entry["body"] else ""
         nested = content.startswith(("NESTED_BULLET", "Another nested item", "NESTED_NUMBER"))
-        left, right = (4, 8) if nested else (0, 4)
+        left, right = (4, 8) if nested else (-1, 3)
         return entry["x"] == entry["listX"] + 2 and inset_list(entry, left, right)
     assert all(expected_list_inset(entry) for entry in items), items
     assert item("BULLET_FIRST")["marker"].strip() == "•", items

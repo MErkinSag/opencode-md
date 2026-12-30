@@ -30,9 +30,9 @@ test("page padding insets every edge and reduces the content width", () => {
   const node = fixture({ left: 0, right: 0, top: 0, bottom: 0 })
   attachPage(node)
   assert.deepEqual(pagePadding(node), PAGE_PADDING)
-  assert.equal(pageContentWidth(node), 56)
+  assert.equal(pageContentWidth(node), 54)
   assert.equal(pageHeadingWidth(node), 60)
-  assert.equal(HEADING_OUTSET, 2)
+  assert.equal(HEADING_OUTSET, 3)
   node.width = 3
   assert.equal(pageContentWidth(node), 0)
   assert.equal(pageHeadingWidth(node), HEADING_OUTSET * 2)
@@ -50,8 +50,8 @@ test("page padding compensates for host insets and balances visible gutters", ()
   node.x = 5
   node.width = 113
   attachPage(node)
-  assert.deepEqual(pagePadding(node), { left: 12, right: 15, top: 1, bottom: 1 })
-  assert.equal(pageContentWidth(node), 86)
+  assert.deepEqual(pagePadding(node), { left: 13, right: 16, top: 1, bottom: 1 })
+  assert.equal(pageContentWidth(node), 84)
   assert.equal(pageHeadingWidth(node), 90)
   const contentRight = node.x + node.width - pagePadding(node).right
   const visibleLeft = node.x + pagePadding(node).left - node.parent.x
@@ -60,7 +60,7 @@ test("page padding compensates for host insets and balances visible gutters", ()
 
   node.x = 2
   updatePage(node)
-  assert.deepEqual(pagePadding(node), { left: 15, right: 12, top: 1, bottom: 1 })
+  assert.deepEqual(pagePadding(node), { left: 16, right: 13, top: 1, bottom: 1 })
 })
 
 test("restoring a page preserves native point, percent, and unset padding", () => {

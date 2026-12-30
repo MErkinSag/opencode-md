@@ -47,7 +47,7 @@ native-size headings automatically. If an existing TUI does not list `/md`, run
 
 ### Page padding
 
-Paragraphs, tables, quotes, and code panels target twelve terminal columns of
+Paragraphs, tables, quotes, and code panels target thirteen terminal columns of
 padding on the left and right, with one row above and below. Headings retain
 their previous ten-column page gutters. Outermost lists sit two columns farther
 left than their previous position, with nested indentation unchanged. A small
@@ -157,10 +157,10 @@ Ordinary quotation marks in prose do not create a blockquote.
 ### Bullet and numbered lists
 
 Lists use native, selectable text with two cells of extra indentation and a
-single space after the marker. Each outermost list aligns with the surrounding
-text area on the left and has a four-column inset on the right, placing the whole
-list two columns farther left. Nested lists retain their four-column left and
-eight-column right insets relative to the parent item. Bullets use `•`,
+single space after the marker. Each outermost list extends one column into the
+page gutter on the left and has a three-column inset on the right, keeping the
+whole list two columns farther left. Nested lists retain their four-column left
+and eight-column right insets relative to the parent item. Bullets use `•`,
 alternating with `◦` for nested lists. Numbered lists retain their starting
 number and right-aligned number column, including transitions from one to two
 digits. Wrapped lines stay

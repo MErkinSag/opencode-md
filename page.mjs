@@ -1,7 +1,7 @@
 import { Yoga } from "@opentui/core"
 
-export const PAGE_PADDING = Object.freeze({ left: 12, right: 12, top: 1, bottom: 1 })
-export const HEADING_OUTSET = 2
+export const PAGE_PADDING = Object.freeze({ left: 13, right: 13, top: 1, bottom: 1 })
+export const HEADING_OUTSET = 3
 
 const edges = [
   ["left", Yoga.Edge.Left, "paddingLeft"],

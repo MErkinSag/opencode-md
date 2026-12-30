@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createRaster } from "../raster.mjs"
-import { select, highlight } from "../selection.mjs"
+import { select, highlight, selectionForUpdate } from "../selection.mjs"
 import { terminalFont } from "../font.mjs"
 
 const raster = createRaster()
@@ -11,6 +11,15 @@ const options = { text: "Elegant OpenCode", level: 1, columns: 80, cellWidth: 16
 // terminal-cell quantization, which the actual PTY integration test exercises.
 const bounds = layout => ({ x: 10, y: 20, width: layout.width, height: layout.height })
 const range = (anchor, focus, behavior = "cell") => ({ anchor, focus, behavior, isActive: true })
+
+test("streamed image updates only reapply renderer-owned selections", () => {
+  const heading = {}
+  const other = {}
+  const selection = { touchedRenderables: [heading] }
+  assert.equal(selectionForUpdate(selection, heading), selection)
+  assert.equal(selectionForUpdate(selection, other), null)
+  assert.equal(selectionForUpdate(null, heading), null)
+})
 
 test("full, reverse, partial and cross-block selection return text", () => {
   const layout = raster.render(options)

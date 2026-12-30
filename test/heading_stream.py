@@ -41,8 +41,8 @@ def verify(master, ready, wait, settle, diag, output):
                 "Streaming replaced an unchanged heading/image", frame)
             for heading in frame["headings"]:
                 host = heading["host"]
-                assert host and heading["x"] - host["x"] == -2, ("Heading lost its body-padding exception", frame)
-                assert host["x"] + host["width"] - heading["x"] - heading["width"] == -2, (
+                assert host and heading["x"] - host["x"] == -3, ("Heading lost its body-padding exception", frame)
+                assert host["x"] + host["width"] - heading["x"] - heading["width"] == -3, (
                     "Heading right edge lost its body-padding exception", frame)
                 image = heading.get("image")
                 assert image and image["height"] > 1, ("Painted a placeholder heading", frame)

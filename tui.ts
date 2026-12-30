@@ -3,7 +3,7 @@ import { BoxRenderable, CodeRenderable, ImageRenderable, MarkdownRenderable, Sty
 import { writeFileSync } from "node:fs"
 import { createRaster } from "./raster.mjs"
 import { terminalFont } from "./font.mjs"
-import { select, highlight } from "./selection.mjs"
+import { select, highlight, selectionForUpdate } from "./selection.mjs"
 import { prettyJSON } from "./json.mjs"
 import { createTypography } from "./typography"
 import { appearanceFor } from "./appearance"
@@ -115,7 +115,7 @@ export default Plugin.define({
         this.height = layout.rows
         this.range = null
         this.source = layout.png
-        this.onSelectionChanged(renderer.getSelection())
+        this.onSelectionChanged(selectionForUpdate(renderer.getSelection(), this))
       }
       shouldStartSelection(x: number, y: number) {
         return x >= this.x && x < this.x + this.width && y >= this.y && y < this.y + this.height
@@ -253,8 +253,8 @@ export default Plugin.define({
       node.width = "auto"
       // Keep outermost lists slightly left of the body padding exception.
       // Nested lists retain their indentation relative to the parent item.
-      node.marginLeft = depth === 0 ? 0 : 4
-      node.marginRight = depth === 0 ? 4 : 8
+      node.marginLeft = depth === 0 ? -1 : 4
+      node.marginRight = depth === 0 ? 3 : 8
       node.paddingLeft = 2
       if (!styledLists.has(node)) {
         styledLists.add(node)
